@@ -1,0 +1,33 @@
+# /etc/picons-update/config.yaml – alle Werte optional, hier mit ihren Defaults.
+
+# Box mit OpenWebif. Auf der Box selbst: localhost.
+host: localhost
+username: ""
+password: ""
+
+# Picon-Server und Zielverzeichnis
+server: http://picons.vuplus-support.org/
+picon_dir: /usr/share/enigma2/picon/
+
+# Speichern als name ("Das Erste HD.png"), ref ("1_0_19_283D_….png") oder all (beides)
+save_as: all
+
+concurrency: 4   # parallele Downloads
+timeout: 30s     # pro HTTP-Anfrage
+
+# Geordnete Quellen: die erste mit Treffer gewinnt.
+# Pfade wie in "picons-update info" angezeigt.
+#   key:    name | ref     – wie die Picons im Set benannt sind
+#   lookup: listing | probe – Verzeichnisliste laden (Default) oder pro Sender anfragen
+sources:
+  - path: picons/NaseDC/by_Name_13.0&19.2E_DVB-C_T2_NaseDC_XPicons_transparent_220x132_32bit_NaseDC
+    key: name
+  - path: picons/LinuxLover2012/ASTRA19_LINUXLOVER2012_HD_PICONS_FLUID_300x130_32BIT_KOMPLETT
+    key: ref
+
+# Benachrichtigung bei Fehlern (Exit 1/2) und ab <threshold> fehlenden Picons (0 = nie)
+pushover:
+  token: ""
+  user: ""
+  priority: 0
+  threshold: 1

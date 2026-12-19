@@ -14,4 +14,6 @@ GET http://vuuno4kse/api/getallservices?type=radio
 Authorization: Basic {{username}} {{password}}
 
 ### picon NaseDC (by name)
-GET http://picons.vuplus-support.org/picons/NaseDC/by%20Name_13.0&19.2E_DVB-C_T2_NaseDC_XPicons_transparent_220x132_32%20Bit_NaseDC/Das%20Erste%20HD.png
+GET http://picons.vuplus-support.org/picons/NaseDC/by_Name_13.0%2619.2E_DVB-C_T2_NaseDC_XPicons_transparent_220x132_32bit_NaseDC/Das%20Erste%20HD.png
+### Verzeichnisliste
+GET http://picons.vuplus-support.org/picons/NaseDC/by_Name_13.0%2619.2E_DVB-C_T2_NaseDC_XPicons_transparent_220x132_32bit_NaseDC/
