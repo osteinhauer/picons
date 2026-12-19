@@ -78,6 +78,8 @@ func TestListingStages(t *testing.T) {
 		{"Das Erste HD.png", "Das Erste HD.png", StageExact},
 		{"ZDF neo.png", "ZDF  neo.png", StageWhitespace},
 		{"arte HD.png", "ARTE HD.png", StageCase},
+		{" Das Erste HD .png", "Das Erste HD.png", StageWhitespace},
+		{" das erste hd .png", "Das Erste HD.png", StageCase},
 		{"gibt es nicht.png", "", ""},
 	}
 	for _, tt := range tests {

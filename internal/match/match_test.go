@@ -74,6 +74,16 @@ func TestCollapseFold(t *testing.T) {
 	if got := Fold("  ZDF   NEO "); got != "zdf neo" {
 		t.Errorf("Fold = %q", got)
 	}
+	for in, want := range map[string]string{
+		" Das Erste HD .png": "Das Erste HD.png",
+		"ZDF  HD.png":        "ZDF HD.png",
+		"Kika  hd.PNG":       "Kika hd.PNG",
+		".png":               ".png",
+	} {
+		if got := Collapse(in); got != want {
+			t.Errorf("Collapse(%q) = %q, want %q", in, got, want)
+		}
+	}
 }
 
 func TestSimilar(t *testing.T) {

@@ -154,14 +154,15 @@ func standardFake(t *testing.T) *fake {
 	f := newFake(t)
 	f.tv = []svc{
 		{"Das Erste HD", "1:0:19:283D:3FB:1:C00000:0:0:0:"},
-		{"ZDF  HD", "1:0:19:2B66:3F3:1:C00000:0:0:0:"},     // nur mit Leerzeichen-Stufe
-		{"Nur Ref", "1:0:1:AAAA:1:1:C00000:0:0:0:"},        // nur in Quelle 2
-		{"Fehlt komplett", "1:0:1:BBBB:1:1:C00000:0:0:0:"}, //
-		{".", "1:0:1:CCCC:1:1:C00000:0:0:0:"},              // übersprungen
+		{"ZDF  HD", "1:0:19:2B66:3F3:1:C00000:0:0:0:"},      // nur mit Leerzeichen-Stufe
+		{" Radio Bremen  ", "1:0:1:EEEE:1:1:C00000:0:0:0:"}, // Leerzeichen am Rand
+		{"Nur Ref", "1:0:1:AAAA:1:1:C00000:0:0:0:"},         // nur in Quelle 2
+		{"Fehlt komplett", "1:0:1:BBBB:1:1:C00000:0:0:0:"},  //
+		{".", "1:0:1:CCCC:1:1:C00000:0:0:0:"},               // übersprungen
 	}
 	f.radio = []svc{{"Radio Eins", "1:0:2:6F:1:1:C00000:0:0:0:"}}
 	f.index = []string{"picons/A/set1", "picons/B/set2"}
-	f.sets["picons/A/set1"] = []string{"Das Erste HD.png", "ZDF HD.png", "radio eins.png"}
+	f.sets["picons/A/set1"] = []string{"Das Erste HD.png", "ZDF HD.png", "radio eins.png", "Radio Bremen.png"}
 	f.sets["picons/B/set2"] = []string{"1_0_1_AAAA_1_1_C00000_0_0_0.png"}
 	return f
 }
@@ -180,6 +181,7 @@ func TestRunHappyPathAndLastrun(t *testing.T) {
 		"ZDF  HD.png", // gespeichert unter dem Namen der Box
 		"Nur Ref.png", "1_0_1_AAAA_1_1_C00000_0_0_0.png",
 		"Radio Eins.png",
+		" Radio Bremen  .png", // gespeichert unter dem Namen der Box
 		engine.LastrunFile, report.File,
 	} {
 		if _, err := os.Stat(filepath.Join(dir, file)); err != nil {
@@ -194,7 +196,7 @@ func TestRunHappyPathAndLastrun(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := rep.Summary
-	if s.Total != 6 || s.Found != 4 || s.Missing != 1 || s.Skipped != 1 || s.Errors != 0 {
+	if s.Total != 7 || s.Found != 5 || s.Missing != 1 || s.Skipped != 1 || s.Errors != 0 {
 		t.Errorf("Summary = %+v", s)
 	}
 	if f.pushes.Load() != 0 {

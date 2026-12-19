@@ -60,9 +60,14 @@ func Skip(s webif.Service) (bool, string) {
 	return false, ""
 }
 
-// Collapse fasst Leerraum zusammen und trimmt.
+// Collapse fasst Leerraum zusammen und trimmt. Bei Dateinamen wird nur der
+// Name vor ".png" bereinigt, damit " Das Erste HD .png" zu "Das Erste HD.png" wird.
 func Collapse(s string) string {
-	return strings.TrimSpace(whitespace.ReplaceAllString(s, " "))
+	stem, ext := s, ""
+	if len(s) >= 4 && strings.EqualFold(s[len(s)-4:], ".png") {
+		stem, ext = s[:len(s)-4], s[len(s)-4:]
+	}
+	return strings.TrimSpace(whitespace.ReplaceAllString(stem, " ")) + ext
 }
 
 // Fold ist Collapse plus Kleinschreibung.
