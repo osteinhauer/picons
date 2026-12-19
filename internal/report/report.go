@@ -2,6 +2,7 @@
 package report
 
 import (
+	"bytes"
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
@@ -35,10 +36,14 @@ type Report struct {
 
 // Write speichert den Report atomar in dir.
 func Write(dir string, r Report) error {
-	data, err := json.MarshalIndent(r, "", "  ")
-	if err != nil {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetIndent("", "  ")
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(r); err != nil {
 		return err
 	}
+	data := bytes.TrimRight(buf.Bytes(), "\n")
 	tmp, err := os.CreateTemp(dir, ".report-*.tmp")
 	if err != nil {
 		return err
@@ -113,6 +118,7 @@ func Print(w io.Writer, r Report, format string, f Filter) error {
 		r.Services = services
 		enc := json.NewEncoder(w)
 		enc.SetIndent("", "  ")
+		enc.SetEscapeHTML(false) // "&" in Pfaden lesbar lassen
 		return enc.Encode(r)
 	case "csv":
 		cw := csv.NewWriter(w)

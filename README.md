@@ -22,6 +22,8 @@ Quelle 1: picons/NaseDC/by_Name_…_NaseDC [name/listing, Stand 17.12.2026, 8951
 Quelle 2: picons/LinuxLover2012/…_KOMPLETT [ref/listing, Stand 16.06.2026, 965 Dateien] 4/20 Treffer
 ```
 
+> 🤖 **Einrichtung mit einem KI-Agenten?** Gib deinem Agenten (Claude, Codex, Copilot …) die [`AGENTS.md`](AGENTS.md). Dort steht Schritt für Schritt, wie er picons-update auf deiner Box einrichtet, prüft und Fehler eingrenzt, oder wie er dir dabei hilft. Zum Beispiel: *„Lies https://github.com/osteinhauer/picons/blob/main/AGENTS.md und richte picons-update auf meiner Box ein.“*
+
 ---
 
 ## ✨ Features
@@ -72,6 +74,8 @@ picons-update run    --host vuuno4kse --picon-dir ./picons   # lädt in ein loka
 ```
 
 > Binaries für Linux, macOS (Intel und Apple Silicon) und Windows gibt es unter [Releases](https://github.com/osteinhauer/picons/releases/latest).
+
+Die vollständige Einrichtung mit Config, Auswahl der Quellen, Cron, Pushover und Fehlersuche steht Schritt für Schritt in der [`AGENTS.md`](AGENTS.md). Sie ist für KI-Agenten geschrieben, lässt sich aber genauso von Hand abarbeiten.
 
 ## 🧰 Befehle
 
@@ -300,6 +304,8 @@ Exit 1, Pushover geht raus, und der neue Pfad steht gleich dabei. Steht ein Set 
 Das Log enthält Zeitstempel im `key=value`-Format. Mit `-v` steht dort jede HTTP-Anfrage mit Status und Dauer.
 
 ## 🛠️ Entwicklung
+
+Hinweise für KI-Agenten, die am Code arbeiten, stehen am Ende der [`AGENTS.md`](AGENTS.md#entwicklung).
 
 ```sh
 go test -race ./...                               # Unit- und End-to-End-Tests

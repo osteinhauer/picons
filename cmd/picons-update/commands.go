@@ -414,6 +414,7 @@ func (a *app) lookup(ctx context.Context, query, format string) error {
 	case "json":
 		enc := json.NewEncoder(a.stdout)
 		enc.SetIndent("", "  ")
+		enc.SetEscapeHTML(false) // "&" in Pfaden lesbar lassen
 		return enc.Encode(out)
 	case "table", "":
 		for i, lr := range out {
@@ -492,6 +493,7 @@ func (a *app) infoCmd() *cobra.Command {
 			if format == "json" {
 				enc := json.NewEncoder(a.stdout)
 				enc.SetIndent("", "  ")
+				enc.SetEscapeHTML(false) // "&" in Pfaden lesbar lassen
 				return enc.Encode(sets)
 			}
 			tw := tabwriter.NewWriter(a.stdout, 0, 0, 2, ' ', 0)
