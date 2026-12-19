@@ -48,25 +48,7 @@ flowchart LR
     G --> H[Report + Lastrun<br/>+ Pushover]
 ```
 
-Die **Dateinamen** sind:
-
-| Schlüssel | Beispiel |
-|---|---|
-| `name` | `Das Erste HD.png` (Sendername, `/` entfernt) |
-| `ref`  | `1_0_19_283D_3FB_1_C00000_0_0_0.png` (Service-Referenz, `:` → `_`) |
-
-Pro Quelle wird in **Stufen** gesucht. Die erste Stufe mit Treffer gewinnt, danach kommt die nächste Quelle:
-
-| Stufe | Box-Sender | passt auf Datei im Set |
-|---|---|---|
-| `exakt` | `Das Erste HD` | `Das Erste HD.png` |
-| `leerzeichen` | `ZDF  HD`, `" Das Erste HD "` | `ZDF HD.png`, `Das Erste HD.png` |
-| `gross-klein` | `One HD`, `Kika hd` | `ONE HD.png`, `KIKA HD.png` |
-| `kompakt` | `ZDF info HD`, `ZDF-info HD` | `ZDFinfo HD.png` (ohne Leerzeichen, `-` und `_`) |
-
-`kompakt` greift nur bei Quellen mit `key: name` und nur, wenn **genau eine** Datei passt. Bei mehreren Kandidaten gilt der Sender als fehlend, und `lookup` zeigt sie als `mehrdeutig`. Mit `lookup: probe` gibt es nur `exakt` und `leerzeichen`, weil dort keine Dateiliste vorliegt. Geladen wird immer die echte Datei aus dem Set, gespeichert wird sie unter dem Namen der Box.
-
-Mit `save_as: all` (Default) wird jedes Picon unter **beiden** Namen gespeichert, damit jeder Skin es findet. Sender, deren Name nur aus Punkten besteht, sowie `… SID 0x…` und `(...)` werden übersprungen.
+Wie ein Sender genau seinem Picon zugeordnet wird, steht unter [🧩 Matching im Detail](#-matching-im-detail).
 
 ## 🚀 Schnellstart
 
@@ -197,6 +179,85 @@ pushover:
 
 - **`listing`** (Default): lädt einmal die Verzeichnisliste des Sets (nginx autoindex) und gleicht lokal ab. Das ist schnell und robust und ermöglicht Ähnlichkeitsvorschläge. Ist die Liste leer oder nicht ladbar, ist das ein fataler Fehler.
 - **`probe`**: fragt pro Sender auf Verdacht an, wie in früheren Versionen. Das ist der Plan B, falls der Server keine Verzeichnislisten mehr ausliefert.
+
+## 🧩 Matching im Detail
+
+So kommt ein Sender von der Box zu seinem Picon. Das Beispiel ist der Sender **„ZDF info HD“** mit der Service-Referenz `1:0:19:2B8E:3F2:1:FFFF0000:0:0:0:`.
+
+### 1. Überspringen
+
+Manche Einträge der Senderliste sind keine echten Sender. Sie werden gar nicht erst gesucht und zählen als „übersprungen“:
+
+| Regel | Beispiele |
+|---|---|
+| Name besteht nur aus Punkten (und Leerzeichen) | `.`, `...`, `" . "` |
+| Name ist eine SID | `1a SID 0x2F`, `12B SID 0xff` |
+| Name ist `(...)` | `(.)`, `(...)` |
+
+### 2. Suchschlüssel bilden
+
+Jede Quelle hat einen `key`. Er legt fest, welchen Dateinamen das Tool im Set sucht:
+
+| `key` | Regel | „ZDF info HD“ wird zu |
+|---|---|---|
+| `name` | Sendername + `.png`, `/` wird entfernt | `ZDF info HD.png` |
+| `ref`  | Service-Referenz, `:` → `_`, abschließendes `_` weg, + `.png` | `1_0_19_2B8E_3F2_1_FFFF0000_0_0_0.png` |
+
+### 3. Suchen: Quellen nacheinander, je Quelle in Stufen
+
+Die Quellen werden in der konfigurierten Reihenfolge durchsucht. Innerhalb einer Quelle wird der Abgleich Stufe für Stufe lockerer. **Der erste Treffer gewinnt.** Ein Treffer in einer lockeren Stufe von Quelle 1 schlägt also einen exakten Treffer in Quelle 2. So bleibt das Wunsch-Set vorn, und das Fallback-Set füllt nur die Lücken.
+
+| Stufe | Was angeglichen wird (auf beiden Seiten) | Box-Sender | Datei im Set |
+|---|---|---|---|
+| `exakt` | nichts, Zeichen für Zeichen gleich | `Das Erste HD` | `Das Erste HD.png` |
+| `leerzeichen` | mehrere Leerzeichen → eins, Leerzeichen am Rand weg (nur im Namen vor `.png`) | `ZDF  HD`, `" Das Erste HD "` | `ZDF HD.png`, `Das Erste HD.png` |
+| `gross-klein` | wie `leerzeichen`, zusätzlich Groß-/Kleinschreibung egal | `One HD`, `Kika  hd` | `ONE HD.png`, `KIKA HD.png` |
+| `kompakt` | klein geschrieben, **ohne** Leerzeichen, `-` und `_` | `ZDF info HD`, `ZDF-info HD`, `Nick/Comedy Central+1` | `ZDFinfo HD.png`, `Nick_Comedy Central+1.png` |
+
+Alles andere bleibt, wie es ist: Punkte, `+`, `&`, `!`, Klammern und Umlaute müssen übereinstimmen. Aus „Das Erste HD (T2)“ wird deshalb nie `Das Erste HD.png`, so etwas zeigt nur `lookup` als Vorschlag an.
+
+**Schutz vor falschen Treffern**
+- `kompakt` gilt nur für Quellen mit `key: name`. Bei Referenzen würden ohne `_` verschiedene Refs gleich aussehen, etwa `1_0_1_293_…` und `1_0_12_93_…`.
+- `kompakt` greift nur, wenn **genau eine** Datei im Set passt. Passen mehrere, zum Beispiel `Sky One.png` und `SkyOne.png`, gibt es in dieser Stufe keinen Treffer. Im Report steht dann `mehrdeutig: Sky One.png | SkyOne.png`, und die Suche geht mit der nächsten Quelle weiter.
+- Passen in `leerzeichen` oder `gross-klein` mehrere Dateien (etwa `KIKA HD.png` und `KiKA HD.png`), gewinnt die alphabetisch erste. Das ist deterministisch und unkritisch, weil es dasselbe Logo in anderer Schreibweise ist.
+
+**Durchlauf für „ZDF info HD“**
+
+```
+Quelle 1  NaseDC (key: name)
+  exakt        "ZDF info HD.png"   ✗
+  leerzeichen  (ändert nichts, wird übersprungen)
+  gross-klein  "zdf info hd.png"   ✗
+  kompakt      "zdfinfohd.png"     ✓ → ZDFinfo HD.png   ← Treffer, Suche endet
+Quelle 2  LinuxLover (key: ref)    (wird nicht mehr gefragt)
+```
+
+### 4. Laden und speichern
+
+- Geladen wird immer die **echte Datei aus dem Set** (`ZDFinfo HD.png`). Sie wird geprüft: Ist es keine PNG-Datei, zum Beispiel eine HTML-Fehlerseite, gilt das als Fehler.
+- Gespeichert wird unter dem Namen, den **die Box** erwartet. Mit `save_as: all` (Default) entstehen beide Dateien:
+  `ZDF info HD.png` und `1_0_19_2B8E_3F2_1_FFFF0000_0_0_0.png`.
+- Ist die Datei auf der Box schon inhaltsgleich, wird nichts geschrieben (`unverändert`). Sonst wird sie atomar ersetzt (`neu` oder `aktualisiert`).
+
+### 5. Kein Treffer
+
+Wird ein Sender in keiner Quelle gefunden, steht er im Report als `fehlt`. `picons-update lookup "<Sender>"` zeigt dann jeden Versuch und ähnliche Dateien aus den Sets mit `key: name`. Geraten wird nie: Zugeordnet wird ausschließlich über die Stufen oben.
+
+### `lookup: probe`
+
+Ohne Verzeichnisliste fragt das Tool jede Datei einzeln per HTTP an. Dann gibt es nur die Stufen `exakt` und `leerzeichen` (auf der Box-Seite bereinigt). Groß-/Kleinschreibung und `kompakt` gehen nicht, weil das Tool die Dateinamen im Set nicht kennt. Ein `404` heißt „nicht da“, jeder andere Fehler wird als Fehler gezählt und nicht als „fehlt“.
+
+### Im Report nachvollziehen
+
+Jeder Treffer hat im Report `source`, `stage` und `remote_file`:
+
+```sh
+# alle Sender, die nicht exakt gefunden wurden
+picons-update report --all -o json | jq -r '.services[] | select(.stage and .stage != "exakt") | "\(.stage)\t\(.name) → \(.remote_file)"'
+
+# wie viele Picons kommen aus welcher Quelle?
+picons-update report --all -o json | jq -r '.services[] | select(.source) | .source' | sort | uniq -c
+```
 
 ## 🚦 Exit-Codes und Fehlerbehandlung
 
