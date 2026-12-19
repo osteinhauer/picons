@@ -28,7 +28,7 @@ Quelle 2: picons/LinuxLover2012/…_KOMPLETT [ref/listing, Stand 16.06.2026, 965
 
 - **🎯 Mehrere Quellen mit Fallback:** eine geordnete Liste von Picon-Sets. Das erste Set mit Treffer gewinnt, egal ob es nach Sendername oder nach Service-Referenz sortiert ist.
 - **⚡ Schnell und schonend:** Pro Set wird einmal die Verzeichnisliste geladen und lokal abgeglichen. Danach kommen nur echte Treffer, 4 parallel. 1000+ Sender brauchen etwa 1 s für die Prüfung und etwa 12 s für den Erstlauf.
-- **🔍 Diagnose auf Knopfdruck:** `lookup` zeigt für einen Sender jeden Versuch und schlägt ähnliche Dateinamen vor. Aus „warum fehlt mein ZDFinfo-Logo?“ wird „ah, im Set heißt es `ZDFinfo HD.png`“.
+- **🔍 Diagnose auf Knopfdruck:** `lookup` zeigt für einen Sender jeden Versuch und schlägt ähnliche Dateinamen vor. Aus „warum fehlt mein Logo?“ wird „ah, im Set heißt es `Das Erste HD.png`“.
 - **🚨 Fehler werden nicht verschluckt:** Ein geänderter Pfad auf dem Server, kaputte Downloads und ein OpenWebif ohne Login führen zu einer klaren Meldung, einem eindeutigen Exit-Code und einer Pushover-Nachricht.
 - **💾 Flash-freundlich:** Geschrieben wird nur, was sich geändert hat, und zwar atomar, sodass Enigma2 nie halbe Dateien sieht. Gelöscht wird nichts.
 - **😴 Idempotent:** Hat sich weder bei den Quellen noch bei der Senderliste oder der Config etwas geändert, macht `run` einfach nichts.
@@ -42,7 +42,7 @@ flowchart LR
     B -- nein --> X[❌ Exit 1<br/>+ ähnliche Pfade]
     B -- ja --> C[OpenWebif:<br/>Senderliste]
     C --> D[Verzeichnislisten<br/>der Quellen]
-    D --> E[Abgleich je Sender<br/>exakt → Leerzeichen → Groß/Klein<br/>Quelle 1 → Quelle 2 …]
+    D --> E[Abgleich je Sender<br/>exakt → Leerzeichen → Groß/Klein → kompakt<br/>Quelle 1 → Quelle 2 …]
     E --> F[Download<br/>4 parallel, 2 Retries]
     F --> G[nur Geändertes<br/>atomar schreiben]
     G --> H[Report + Lastrun<br/>+ Pushover]
@@ -54,6 +54,17 @@ Die **Dateinamen** sind:
 |---|---|
 | `name` | `Das Erste HD.png` (Sendername, `/` entfernt) |
 | `ref`  | `1_0_19_283D_3FB_1_C00000_0_0_0.png` (Service-Referenz, `:` → `_`) |
+
+Pro Quelle wird in **Stufen** gesucht. Die erste Stufe mit Treffer gewinnt, danach kommt die nächste Quelle:
+
+| Stufe | Box-Sender | passt auf Datei im Set |
+|---|---|---|
+| `exakt` | `Das Erste HD` | `Das Erste HD.png` |
+| `leerzeichen` | `ZDF  HD`, `" Das Erste HD "` | `ZDF HD.png`, `Das Erste HD.png` |
+| `gross-klein` | `One HD`, `Kika hd` | `ONE HD.png`, `KIKA HD.png` |
+| `kompakt` | `ZDF info HD`, `ZDF-info HD` | `ZDFinfo HD.png` (ohne Leerzeichen, `-` und `_`) |
+
+`kompakt` greift nur bei Quellen mit `key: name` und nur, wenn **genau eine** Datei passt. Bei mehreren Kandidaten gilt der Sender als fehlend, und `lookup` zeigt sie als `mehrdeutig`. Mit `lookup: probe` gibt es nur `exakt` und `leerzeichen`, weil dort keine Dateiliste vorliegt. Geladen wird immer die echte Datei aus dem Set, gespeichert wird sie unter dem Namen der Box.
 
 Mit `save_as: all` (Default) wird jedes Picon unter **beiden** Namen gespeichert, damit jeder Skin es findet. Sender, deren Name nur aus Punkten besteht, sowie `… SID 0x…` und `(...)` werden übersprungen.
 
@@ -100,35 +111,36 @@ picons-update run    --host vuuno4kse --picon-dir ./picons   # lädt in ein loka
 ### 🔍 `lookup`: warum fehlt mein Logo?
 
 ```console
+$ picons-update lookup "Das Erste HD (T2)"
+Das Erste HD (T2)  [TV]
+  ref:     1:0:19:283E:3FB:1:FFFF0000:0:0:0:
+  status:  fehlt
+  versuche:
+    by_Name_13.0&19.2E_DVB-C_T2_NaseDC_XP…  exakt        "Das Erste HD (T2).png"                 nicht in Liste
+    by_Name_13.0&19.2E_DVB-C_T2_NaseDC_XP…  gross-klein  "das erste hd (t2).png"                 nicht in Liste
+    by_Name_13.0&19.2E_DVB-C_T2_NaseDC_XP…  kompakt      "daserstehd(t2).png"                    nicht in Liste
+    ASTRA19_LINUXLOVER2012_HD_PICONS_FLUI…  exakt        "1_0_19_283E_3FB_1_FFFF0000_0_0_0.png"  nicht in Liste
+    ASTRA19_LINUXLOVER2012_HD_PICONS_FLUI…  gross-klein  "1_0_19_283e_3fb_1_ffff0000_0_0_0.png"  nicht in Liste
+  ähnliche Dateien in picons/NaseDC/by_Name_13.0&19.2E_DVB-C_T2_NaseDC_XPicons_transparent_220x132_32bit_NaseDC:
+    Das Erste HD.png
+    DAS ERSTE.png
+    Das Erste.png
+    DE - DAS ERSTE HD.png
+    E! HD.png
+```
+
+Und so sieht ein Treffer über die Stufe `kompakt` aus. Auf der Box heißt der Sender „ZDF info HD“, im Set `ZDFinfo HD.png`:
+
+```console
 $ picons-update lookup "ZDF info HD"
 ZDF info HD  [TV]
   ref:     1:0:19:2B8E:3F2:1:FFFF0000:0:0:0:
-  status:  fehlt
-  versuche:
-    by_Name_13.0&19.2E_DVB-C_T2_NaseDC_XP…  exakt        "ZDF info HD.png"                       nicht in Liste
-    by_Name_13.0&19.2E_DVB-C_T2_NaseDC_XP…  gross-klein  "zdf info hd.png"                       nicht in Liste
-    ASTRA19_LINUXLOVER2012_HD_PICONS_FLUI…  exakt        "1_0_19_2B8E_3F2_1_FFFF0000_0_0_0.png"  nicht in Liste
-    ASTRA19_LINUXLOVER2012_HD_PICONS_FLUI…  gross-klein  "1_0_19_2b8e_3f2_1_ffff0000_0_0_0.png"  nicht in Liste
-  ähnliche Dateien in picons/NaseDC/by_Name_13.0&19.2E_DVB-C_T2_NaseDC_XPicons_transparent_220x132_32bit_NaseDC:
-    ZDFinfo HD.png
-    DE - ZDF INFO HD.png
-    ZDFinfo SD.png
-    ZDFinfo.png
-    INFO.png
-    Info.png
-```
-
-Und so sieht ein Treffer über die Groß-/Kleinschreibungs-Stufe aus. Auf der Box heißt der Sender „One HD“, im Set `ONE HD.png`:
-
-```console
-$ picons-update lookup "One HD"
-One HD  [TV]
-  ref:     1:0:19:2887:3FB:1:C00000:0:0:0:
   status:  gefunden
-  treffer: ONE HD.png  →  http://picons.vuplus-support.org/picons/NaseDC/by_Name_…/ONE%20HD.png
+  treffer: ZDFinfo HD.png  →  http://picons.vuplus-support.org/picons/NaseDC/by_Name_…/ZDFinfo%20HD.png
   versuche:
-    by_Name_13.0&19.2E_DVB-C_T2_NaseDC_XP…  exakt        "One HD.png"  nicht in Liste
-    by_Name_13.0&19.2E_DVB-C_T2_NaseDC_XP…  gross-klein  "one hd.png"  Treffer: ONE HD.png
+    by_Name_13.0&19.2E_DVB-C_T2_NaseDC_XP…  exakt        "ZDF info HD.png"  nicht in Liste
+    by_Name_13.0&19.2E_DVB-C_T2_NaseDC_XP…  gross-klein  "zdf info hd.png"  nicht in Liste
+    by_Name_13.0&19.2E_DVB-C_T2_NaseDC_XP…  kompakt      "zdfinfohd.png"    Treffer: ZDFinfo HD.png
 ```
 
 Gesucht werden kann nach exaktem Namen, Service-Referenz oder einem Teilstring: `lookup zdf` zeigt ZDF HD, ZDFinfo HD, zdf_neo HD usw. Bei Tippfehlern kommt ein `meintest du: …`, etwa `lookup "Das Erstee"` → `meintest du: Das Erste HD`.
@@ -138,7 +150,7 @@ Gesucht werden kann nach exaktem Namen, Service-Referenz oder einem Teilstring: 
 ```sh
 picons-update check -o csv > fehlend.csv
 picons-update report --errors
-picons-update report --all -o json | jq '.services[] | select(.stage == "gross-klein")'
+picons-update report --all -o json | jq '.services[] | select(.stage == "kompakt")'
 ```
 
 ## ⚙️ Konfiguration

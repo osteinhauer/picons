@@ -20,6 +20,7 @@ const (
 	StageExact      = "exakt"
 	StageWhitespace = "leerzeichen"
 	StageCase       = "gross-klein"
+	StageCompact    = "kompakt" // ohne Leerzeichen, - und _; nur bei key: name, nur eindeutig
 )
 
 // Attempt ist ein Suchversuch, für Report und Diagnose.
@@ -78,6 +79,7 @@ type listing struct {
 	exact     map[string]bool
 	collapsed map[string]string
 	folded    map[string]string
+	compact   map[string][]string
 }
 
 func (l *listing) Source() config.Source { return l.src }
@@ -96,6 +98,7 @@ func (l *listing) Prepare(ctx context.Context) error {
 	l.exact = make(map[string]bool, len(files))
 	l.collapsed = make(map[string]string, len(files))
 	l.folded = make(map[string]string, len(files))
+	l.compact = make(map[string][]string, len(files))
 	for _, f := range files { // sortiert: bei Mehrdeutigkeit gewinnt der erste
 		l.exact[f] = true
 		if _, ok := l.collapsed[match.Collapse(f)]; !ok {
@@ -104,6 +107,8 @@ func (l *listing) Prepare(ctx context.Context) error {
 		if _, ok := l.folded[match.Fold(f)]; !ok {
 			l.folded[match.Fold(f)] = f
 		}
+		c := match.Compact(f)
+		l.compact[c] = append(l.compact[c], f)
 	}
 	return nil
 }
@@ -140,6 +145,25 @@ func (l *listing) Find(_ context.Context, file string) (*Hit, []Attempt, error) 
 	}
 	if folded == collapsed {
 		attempts = attempts[:len(attempts)-1]
+	}
+	// kompakt nur bei Namen (bei Refs würden "_" entfernt und Refs verwechselbar)
+	// und nur, wenn genau eine Datei passt
+	if l.src.Key != config.KeyName {
+		return nil, attempts, nil
+	}
+	key := match.Compact(file)
+	a := Attempt{Source: l.src.Path, Stage: StageCompact, File: key, Result: "nicht in Liste"}
+	switch got := l.compact[key]; len(got) {
+	case 0:
+	case 1:
+		a.Result, a.URL = "Treffer: "+got[0], l.base+url.PathEscape(got[0])
+		attempts = append(attempts, a)
+		return &Hit{File: got[0], URL: a.URL, Stage: StageCompact}, attempts, nil
+	default:
+		a.Result = "mehrdeutig: " + strings.Join(got, " | ")
+	}
+	if key != folded {
+		attempts = append(attempts, a)
 	}
 	return nil, attempts, nil
 }

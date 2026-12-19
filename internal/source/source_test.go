@@ -66,7 +66,8 @@ picons/uploader/LinuxLover2012/SET/;bsp.png;16.06.2026;HD;Astra;autor;32bit;300x
 
 func TestListingStages(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = io.WriteString(w, `<a href="Das%20Erste%20HD.png">x</a><a href="ZDF%20%20neo.png">x</a><a href="ARTE%20HD.png">x</a>`)
+		_, _ = io.WriteString(w, `<a href="Das%20Erste%20HD.png">x</a><a href="ZDF%20%20neo.png">x</a><a href="ARTE%20HD.png">x</a>`+
+			`<a href="ZDFinfo%20HD.png">x</a><a href="Sky%20One.png">x</a><a href="SkyOne.png">x</a>`)
 	}))
 	defer srv.Close()
 	f := &Fetcher{HTTP: srv.Client()}
@@ -80,6 +81,9 @@ func TestListingStages(t *testing.T) {
 		{"arte HD.png", "ARTE HD.png", StageCase},
 		{" Das Erste HD .png", "Das Erste HD.png", StageWhitespace},
 		{" das erste hd .png", "Das Erste HD.png", StageCase},
+		{"ZDF info HD.png", "ZDFinfo HD.png", StageCompact},
+		{"ZDF-info HD.png", "ZDFinfo HD.png", StageCompact},
+		{"Sky-One.png", "", ""}, // mehrdeutig: "Sky One.png" und "SkyOne.png"
 		{"gibt es nicht.png", "", ""},
 	}
 	for _, tt := range tests {
@@ -96,6 +100,21 @@ func TestListingStages(t *testing.T) {
 		case tt.hit != "" && (hit == nil || hit.File != tt.hit || hit.Stage != tt.stage):
 			t.Errorf("%s: Treffer %+v, want %s/%s", tt.file, hit, tt.hit, tt.stage)
 		}
+	}
+}
+
+func TestListingCompactOnlyForNames(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, `<a href="1_0_12_93_5_85_C00000_0_0_0.png">x</a>`)
+	}))
+	defer srv.Close()
+	r := New(config.Source{Path: "set", Key: config.KeyRef, Lookup: config.LookupListing}, srv.URL+"/", &Fetcher{HTTP: srv.Client()})
+	if err := r.Prepare(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	// kompakt wären beide "10129358c00000000.png" – darf bei Refs nicht treffen
+	if hit, _, _ := r.Find(context.Background(), "1_0_1_293_5_85_C00000_0_0_0.png"); hit != nil {
+		t.Errorf("Ref-Quelle darf nicht kompakt matchen: %+v", hit)
 	}
 }
 

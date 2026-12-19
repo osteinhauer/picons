@@ -70,6 +70,23 @@ func Collapse(s string) string {
 	return strings.TrimSpace(whitespace.ReplaceAllString(stem, " ")) + ext
 }
 
+// Compact: klein, ohne Leerraum, "-" und "_" im Namen vor ".png".
+// "ZDF info HD.png" und "ZDF-info HD.png" werden zu "zdfinfohd.png".
+func Compact(s string) string {
+	stem, ext := s, ""
+	if len(s) >= 4 && strings.EqualFold(s[len(s)-4:], ".png") {
+		stem, ext = s[:len(s)-4], ".png"
+	}
+	var b strings.Builder
+	for _, r := range strings.ToLower(stem) {
+		if unicode.IsSpace(r) || r == '-' || r == '_' {
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return b.String() + ext
+}
+
 // Fold ist Collapse plus Kleinschreibung.
 func Fold(s string) string {
 	return strings.ToLower(Collapse(s))

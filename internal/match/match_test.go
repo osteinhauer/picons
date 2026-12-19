@@ -86,6 +86,21 @@ func TestCollapseFold(t *testing.T) {
 	}
 }
 
+func TestCompact(t *testing.T) {
+	for in, want := range map[string]string{
+		"ZDF info HD.png":  "zdfinfohd.png",
+		"ZDF-info HD.png":  "zdfinfohd.png",
+		"ZDFinfo HD.png":   "zdfinfohd.png",
+		"zdf_neo HD.PNG":   "zdfneohd.png",
+		" Das  Erste HD ":  "daserstehd",
+		"Sky Sport 1+.png": "skysport1+.png",
+	} {
+		if got := Compact(in); got != want {
+			t.Errorf("Compact(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
 func TestSimilar(t *testing.T) {
 	files := []string{"Xplore.png", "E!.png", "T+.png", "Das Erste HD.png", "Das Erste.png", "ZDF HD.png", "zdf_neo HD.png"}
 	got := Similar("ALT_Xplore.png", files, 3)
