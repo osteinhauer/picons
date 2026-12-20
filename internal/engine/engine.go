@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"quarrymen/picons/internal/config"
 	"quarrymen/picons/internal/match"
@@ -131,6 +132,13 @@ type Engine struct {
 	Log      *slog.Logger
 	Progress func(done, total int) // optional
 
+	// Verzeichnislisten: so oft erneut laden, wenn sie leer oder bei gleichem
+	// Stand geschrumpft sind (0 = sofort Fehler), erste Wartezeit (danach verdoppelt).
+	ListingRetries int
+	ListingBackoff time.Duration
+	// AcceptShrink: geschrumpfte Verzeichnislisten übernehmen (run --force).
+	AcceptShrink bool
+
 	writeMu sync.Mutex
 }
 
@@ -167,9 +175,11 @@ func (e *Engine) Prepare(ctx context.Context) (*State, error) {
 	}
 	e.Log.Info("Senderliste geladen", "sender", len(st.Services), "host", e.WebIF.BaseURL)
 
-	for _, src := range e.Cfg.Sources {
+	counts := ReadListingCounts(e.Cfg.PiconDir)
+	for i, src := range e.Cfg.Sources {
 		r := source.New(src, e.Cfg.Server, e.Fetcher)
-		if err := r.Prepare(ctx); err != nil {
+		prev, known := counts[src.Path]
+		if err := e.prepareListing(ctx, r, st.Sets[i].Date, prev, known); err != nil {
 			return nil, err
 		}
 		if files := r.Files(); files != nil {

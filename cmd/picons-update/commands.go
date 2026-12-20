@@ -160,7 +160,12 @@ func (a *app) runCmd() *cobra.Command {
 		Long: `Lädt alle Picons und schreibt geänderte Dateien atomar ins Picon-Verzeichnis.
 Hat sich seit dem letzten erfolgreichen Lauf nichts geändert (Stand der Quellen,
 Senderliste, Config), passiert nichts. Danach liegt ein Report im Picon-Verzeichnis
-(siehe "picons-update report").`,
+(siehe "picons-update report").
+
+Ist eine Verzeichnisliste leer oder bei gleichem Stand um mehr als 20 % kleiner als
+beim letzten Lauf (Set wird auf dem Server gerade neu befüllt), lädt run sie mit
+Backoff erneut (30 s bis 5 min, etwa 12 min insgesamt) und bricht erst dann ab.
+--force übernimmt eine kleinere Liste bewusst.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if err := a.setup(cmd); err != nil {
@@ -169,12 +174,13 @@ Senderliste, Config), passiert nichts. Danach liegt ein Report im Picon-Verzeich
 			return a.run(cmd.Context(), force)
 		},
 	}
-	cmd.Flags().BoolVarP(&force, "force", "f", false, "auch laufen, wenn sich nichts geändert hat")
+	cmd.Flags().BoolVarP(&force, "force", "f", false, "auch laufen, wenn sich nichts geändert hat; kleinere Verzeichnislisten übernehmen")
 	return cmd
 }
 
 func (a *app) run(ctx context.Context, force bool) error {
 	eng := a.engine()
+	eng.ListingRetries, eng.ListingBackoff, eng.AcceptShrink = listingRetries, listingBackoff, force
 	rep := report.Report{Version: version, Command: "run", Started: time.Now(), Host: eng.WebIF.BaseURL, PiconDir: a.cfg.PiconDir}
 
 	finish := func(code int, reason string, results []engine.Result, stats []engine.SourceStat) {
@@ -193,6 +199,13 @@ func (a *app) run(ctx context.Context, force bool) error {
 	if err != nil {
 		finish(1, err.Error(), nil, nil)
 		return fatal(err)
+	}
+
+	// Verzeichnislisten sind plausibel: Dateizahlen für den nächsten Vergleich merken
+	if err := os.MkdirAll(a.cfg.PiconDir, 0o755); err == nil {
+		if err := engine.WriteListingCounts(a.cfg.PiconDir, st); err != nil {
+			a.log.Warn("Dateizahlen der Verzeichnislisten nicht schreibbar", "fehler", err)
+		}
 	}
 
 	key := engine.LastrunKey(a.cfg, st)

@@ -181,7 +181,8 @@ pushover:
 
 ### `lookup: listing` oder `probe`?
 
-- **`listing`** (Default): lädt einmal die Verzeichnisliste des Sets (nginx autoindex) und gleicht lokal ab. Das ist schnell und robust und ermöglicht Ähnlichkeitsvorschläge. Ist die Liste leer oder nicht ladbar, ist das ein fataler Fehler.
+- **`listing`** (Default): lädt einmal die Verzeichnisliste des Sets (nginx autoindex) und gleicht lokal ab. Das ist schnell und robust und ermöglicht Ähnlichkeitsvorschläge. Ist die Liste nicht ladbar, ist das ein fataler Fehler.
+  - **Plausibilitätscheck:** Ist die Liste leer oder bei gleichem Stand im Index um mehr als 20 % kleiner als beim letzten Lauf, wird das Set auf dem Server vermutlich gerade neu befüllt. `run` lädt die Liste dann mit Backoff erneut (30 s, 1, 2, 4, 5 min, etwa 12½ min insgesamt) und bricht erst danach ab (Exit 1). `check` und `lookup` prüfen genauso, warten aber nicht. Bei neuem Stand gibt es keinen Vergleich. Ist ein Set wirklich kleiner geworden, ohne dass sich der Stand geändert hat, übernimmt `run --force` die neue Anzahl.
 - **`probe`**: fragt pro Sender auf Verdacht an, wie in früheren Versionen. Das ist der Plan B, falls der Server keine Verzeichnislisten mehr ausliefert.
 
 ## 🧩 Matching im Detail
@@ -268,7 +269,7 @@ picons-update report --all -o json | jq -r '.services[] | select(.source) | .sou
 | Exit | Bedeutung | Lastrun | Pushover |
 |---|---|---|---|
 | **0** | alles ok. Fehlende Picons sind kein Fehler | ✅ geschrieben | ab `threshold` fehlenden |
-| **1** | fatal: Config ungültig, OpenWebif nicht erreichbar oder 401, Index oder Verzeichnisliste nicht ladbar, **Quelle nicht im Index**, Schreibfehler | ❌ | ✅ |
+| **1** | fatal: Config ungültig, OpenWebif nicht erreichbar oder 401, Index oder Verzeichnisliste nicht ladbar, Verzeichnisliste auch nach Backoff unplausibel, **Quelle nicht im Index**, Schreibfehler | ❌ | ✅ |
 | **2** | Lauf mit Fehlern: Downloads nach 2 Retries gescheitert (Timeout, 5xx), Datei ist kein PNG, oder **eine Quelle liefert 0 Treffer** bei ≥ 20 Anfragen | ❌ | ✅ |
 
 Weil bei Exit 1 und 2 **kein Lastrun** geschrieben wird, versucht es der nächste Cron-Lauf automatisch noch einmal.
@@ -294,6 +295,7 @@ Exit 1, Pushover geht raus, und der neue Pfad steht gleich dabei. Steht ein Set 
 | `/etc/picons-update/config.yaml` | Config |
 | `<picon_dir>/.picons-update.report.json` | Report des letzten `run`: pro Sender Status, Quelle, Abgleichsstufe, alle Versuche, geschriebene Dateien |
 | `<picon_dir>/.picons-update.lastrun` | Fingerabdruck aus dem Stand aller Quellen, der Senderliste und der Config |
+| `<picon_dir>/.picons-update.listings.json` | Stand und Dateizahl der letzten plausiblen Verzeichnisliste pro Quelle (für den Plausibilitätscheck) |
 
 **Cron** (stündlich, Log nach `/tmp`):
 
@@ -324,7 +326,7 @@ internal/report     JSON-Report, Ausgabe als Tabelle/CSV/JSON
 internal/notify     Pushover
 ```
 
-Die End-to-End-Tests in `cmd/picons-update/e2e_test.go` simulieren OpenWebif, Picon-Server und Pushover mit `httptest`. Abgedeckt sind ein normaler Lauf, Lastrun, eine Quelle, die nicht im Index steht, die 0-Treffer-Regel, 5xx mit Retry, der Pushover-Schwellwert, `lookup` und ein 401 vom OpenWebif.
+Die End-to-End-Tests in `cmd/picons-update/e2e_test.go` simulieren OpenWebif, Picon-Server und Pushover mit `httptest`. Abgedeckt sind ein normaler Lauf, Lastrun, eine Quelle, die nicht im Index steht, die 0-Treffer-Regel, 5xx mit Retry, leere und geschrumpfte Verzeichnislisten mit Backoff, der Pushover-Schwellwert, `lookup` und ein 401 vom OpenWebif.
 
 **Release:** Ein Tag `release/<version>` baut über GitHub Actions alle Binaries und hängt sie an das Release.
 

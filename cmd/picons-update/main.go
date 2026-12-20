@@ -16,6 +16,14 @@ var version = "dev"
 // retryBackoff ist die Wartezeit vor dem ersten Retry (danach verdoppelt).
 var retryBackoff = time.Second
 
+// listingRetries/listingBackoff: unplausible Verzeichnislisten (leer oder bei
+// gleichem Stand geschrumpft) lädt run so oft erneut, Wartezeit verdoppelt sich
+// bis maximal 5 min: 30 s, 1, 2, 4, 5 min ≈ 12½ min – deutlich unter dem Cron-Takt.
+var (
+	listingRetries = 5
+	listingBackoff = 30 * time.Second
+)
+
 // exitError trägt einen Exit-Code. err == nil: Meldung wurde schon ausgegeben.
 type exitError struct {
 	code int

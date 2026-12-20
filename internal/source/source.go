@@ -71,6 +71,10 @@ func EscapePath(p string) string {
 
 // ---- listing ----
 
+// ErrEmptyListing: die Verzeichnisliste kam an, enthält aber keine PNG-Dateien.
+// Das kann vorübergehend sein (Set wird auf dem Server gerade neu befüllt).
+var ErrEmptyListing = errors.New("enthält keine PNG-Dateien")
+
 type listing struct {
 	src       config.Source
 	base      string
@@ -92,7 +96,7 @@ func (l *listing) Prepare(ctx context.Context) error {
 	}
 	files := ParseListing(string(body))
 	if len(files) == 0 {
-		return fmt.Errorf("Verzeichnisliste %s enthält keine PNG-Dateien – liefert der Server noch Verzeichnislisten? (sonst lookup: probe)", l.base)
+		return fmt.Errorf("Verzeichnisliste %s %w – liefert der Server noch Verzeichnislisten? (sonst lookup: probe)", l.base, ErrEmptyListing)
 	}
 	l.files = files
 	l.exact = make(map[string]bool, len(files))

@@ -124,8 +124,8 @@ func TestListingEmptyIsError(t *testing.T) {
 	}))
 	defer srv.Close()
 	r := New(config.Source{Path: "x", Key: config.KeyName, Lookup: config.LookupListing}, srv.URL+"/", &Fetcher{HTTP: srv.Client()})
-	if err := r.Prepare(context.Background()); err == nil {
-		t.Error("leere Verzeichnisliste muss ein Fehler sein")
+	if err := r.Prepare(context.Background()); !errors.Is(err, ErrEmptyListing) {
+		t.Errorf("leere Verzeichnisliste: err = %v, want ErrEmptyListing", err)
 	}
 }
 

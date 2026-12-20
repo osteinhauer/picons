@@ -31,9 +31,11 @@ type fake struct {
 	srv      *httptest.Server
 	tv       []svc
 	radio    []svc
-	index    []string            // Pfade in picon_info.txt
-	sets     map[string][]string // Pfad → Dateien
-	broken   map[string]int      // Datei → HTTP-Status
+	index    []string              // Pfade in picon_info.txt
+	sets     map[string][]string   // Pfad → Dateien
+	broken   map[string]int        // Datei → HTTP-Status
+	listings map[string][][]string // Pfad → nächste Antworten der Verzeichnisliste (danach sets)
+	date     string                // Stand im Index
 	mu       sync.Mutex
 	requests map[string]int
 	pushes   atomic.Int32
@@ -41,11 +43,12 @@ type fake struct {
 }
 
 func newFake(t *testing.T) *fake {
-	f := &fake{t: t, sets: map[string][]string{}, broken: map[string]int{}, requests: map[string]int{}}
+	f := &fake{t: t, sets: map[string][]string{}, broken: map[string]int{}, listings: map[string][][]string{}, date: "17.12.2026", requests: map[string]int{}}
 	f.srv = httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(f.srv.Close)
 	notify.PushoverURL = f.srv.URL + "/pushover"
 	retryBackoff = time.Millisecond
+	listingBackoff = time.Millisecond
 	return f
 }
 
@@ -76,12 +79,17 @@ func (f *fake) serve(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(out)
 	case p == "/picons/picon_info.txt":
 		for _, path := range f.index {
-			fmt.Fprintf(w, "%s/;bsp.png;17.12.2026;Test-Set;Astra;autor;32bit;220x132;tester\n", path)
+			fmt.Fprintf(w, "%s/;bsp.png;%s;Test-Set;Astra;autor;32bit;220x132;tester\n", path, f.date)
 		}
 	default:
 		for set, files := range f.sets {
 			prefix := "/" + set + "/"
 			if p == prefix {
+				f.mu.Lock()
+				if next := f.listings[set]; len(next) > 0 {
+					files, f.listings[set] = next[0], next[1:]
+				}
+				f.mu.Unlock()
 				for _, file := range files {
 					fmt.Fprintf(w, "<a href=\"%s\">%s</a>\n", url.PathEscape(file), file)
 				}
@@ -389,4 +397,97 @@ func (f *fake) count(path string) int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.requests[path]
+}
+
+func TestRunEmptyListingRecoversWithBackoff(t *testing.T) {
+	f := standardFake(t)
+	// Set wird gerade neu befüllt: erst leer, dann halb voll, dann komplett
+	f.listings["picons/A/set1"] = [][]string{{}, {}}
+	dir := t.TempDir()
+	code, out, errOut := execute("run", "-c", f.config(t, dir, ""))
+	if code != 0 {
+		t.Fatalf("exit %d\n%s\n%s", code, out, errOut)
+	}
+	if n := strings.Count(errOut, "Verzeichnisliste unplausibel"); n != 2 {
+		t.Errorf("%d Wiederholungen geloggt, want 2\n%s", n, errOut)
+	}
+	if f.pushes.Load() != 0 {
+		t.Error("erholte Liste darf nicht melden")
+	}
+	counts := engine.ReadListingCounts(dir)
+	if c := counts["picons/A/set1"]; c.Files != 4 || c.Date != "17.12.2026" {
+		t.Errorf("gemerkte Dateizahl = %+v", c)
+	}
+}
+
+func TestRunEmptyListingGivesUp(t *testing.T) {
+	f := standardFake(t)
+	f.sets["picons/A/set1"] = nil
+	dir := t.TempDir()
+	code, _, errOut := execute("run", "-c", f.config(t, dir, ""))
+	if code != 1 {
+		t.Fatalf("exit %d, want 1", code)
+	}
+	want := fmt.Sprintf("nach %d Versuchen unplausibel", listingRetries+1)
+	if !strings.Contains(errOut, want) || !strings.Contains(errOut, "keine PNG-Dateien") {
+		t.Errorf("Meldung fehlt: %s", errOut)
+	}
+	if got := f.requests["/picons/A/set1/"]; got != listingRetries+1 {
+		t.Errorf("%d Anfragen an die Liste, want %d", got, listingRetries+1)
+	}
+	if f.pushes.Load() != 1 {
+		t.Error("Pushover erwartet")
+	}
+	if _, err := os.Stat(filepath.Join(dir, engine.LastrunFile)); err == nil {
+		t.Error("kein Lastrun bei Fehler")
+	}
+}
+
+func TestRunShrunkListing(t *testing.T) {
+	f := standardFake(t)
+	dir := t.TempDir()
+	cfg := f.config(t, dir, "")
+	if code, out, errOut := execute("run", "-c", cfg); code != 0 {
+		t.Fatalf("erster Lauf: exit %d\n%s\n%s", code, out, errOut)
+	}
+	full := f.sets["picons/A/set1"]
+
+	// halb befüllt, beim zweiten Versuch wieder komplett: läuft durch
+	f.listings["picons/A/set1"] = [][]string{full[:1]}
+	if code, _, errOut := execute("run", "-c", cfg); code != 0 || !strings.Contains(errOut, "unvollständig: 1 PNG-Dateien statt zuletzt 4") {
+		t.Errorf("Erholung: exit %d\n%s", code, errOut)
+	}
+
+	// dauerhaft geschrumpft (3 von 4 < 80 %) bei gleichem Stand: Abbruch ohne Schreiben
+	f.sets["picons/A/set1"] = full[:3]
+	code, _, errOut := execute("run", "-c", cfg)
+	if code != 1 || !strings.Contains(errOut, "3 PNG-Dateien statt zuletzt 4") || !strings.Contains(errOut, "run --force") {
+		t.Fatalf("geschrumpft: exit %d\n%s", code, errOut)
+	}
+	if c := engine.ReadListingCounts(dir)["picons/A/set1"]; c.Files != 4 {
+		t.Errorf("Dateizahl darf sich bei Abbruch nicht ändern: %+v", c)
+	}
+	// check prüft auch, wartet aber nicht
+	before := f.requests["/picons/A/set1/"]
+	if code, _, _ := execute("check", "-c", cfg); code != 1 || f.requests["/picons/A/set1/"] != before+1 {
+		t.Errorf("check: exit %d, %d Anfragen", code, f.requests["/picons/A/set1/"]-before)
+	}
+
+	// --force übernimmt die kleinere Liste
+	if code, out, errOut := execute("run", "-c", cfg, "--force"); code != 0 {
+		t.Fatalf("--force: exit %d\n%s\n%s", code, out, errOut)
+	}
+	if c := engine.ReadListingCounts(dir)["picons/A/set1"]; c.Files != 3 {
+		t.Errorf("--force: gemerkte Dateizahl = %+v", c)
+	}
+
+	// neuer Stand: kleinere Liste ist in Ordnung
+	f.sets["picons/A/set1"] = full[:1]
+	f.date = "24.12.2026"
+	if code, out, errOut := execute("run", "-c", cfg); code != 0 {
+		t.Fatalf("neuer Stand: exit %d\n%s\n%s", code, out, errOut)
+	}
+	if c := engine.ReadListingCounts(dir)["picons/A/set1"]; c.Files != 1 || c.Date != "24.12.2026" {
+		t.Errorf("neuer Stand: gemerkte Dateizahl = %+v", c)
+	}
 }
