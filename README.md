@@ -182,7 +182,8 @@ pushover:
 ### `lookup: listing` oder `probe`?
 
 - **`listing`** (Default): lädt einmal die Verzeichnisliste des Sets (nginx autoindex) und gleicht lokal ab. Das ist schnell und robust und ermöglicht Ähnlichkeitsvorschläge. Ist die Liste nicht ladbar, ist das ein fataler Fehler.
-  - **Plausibilitätscheck:** Ist die Liste leer oder bei gleichem Stand im Index um mehr als 20 % kleiner als beim letzten Lauf, wird das Set auf dem Server vermutlich gerade neu befüllt. `run` lädt die Liste dann mit Backoff erneut (30 s, 1, 2, 4, 5 min, etwa 12½ min insgesamt) und bricht erst danach ab (Exit 1). `check` und `lookup` prüfen genauso, warten aber nicht. Bei neuem Stand gibt es keinen Vergleich. Ist ein Set wirklich kleiner geworden, ohne dass sich der Stand geändert hat, übernimmt `run --force` die neue Anzahl.
+  - **Plausibilitätscheck:** Ist die Liste leer oder um mehr als 20 % kleiner als beim letzten Lauf, wird das Set auf dem Server vermutlich gerade neu befüllt. `run` lädt die Liste dann mit Backoff erneut (30 s, 1, 2, 4, 5 min, etwa 12½ min insgesamt) und bricht erst danach ab (Exit 1). `check` und `lookup` prüfen genauso, warten aber nicht. Hat sich der Stand im Index geändert, kann das Set wirklich kleiner sein: Dann übernimmt `run` die kleinere Liste, wenn ihre Dateizahl nach allen Versuchen stabil ist (`check` und `lookup` sofort, mit Warnung). Ist ein Set wirklich kleiner geworden, ohne dass sich der Stand geändert hat, übernimmt `run --force` die neue Anzahl.
+  - **404 trotz Eintrag:** Liefert eine gelistete Datei beim Download 404, lädt `run` sie am Ende nach 20, 40 und 80 s noch einmal. Erst danach zählt sie als Fehler (Exit 2).
 - **`probe`**: fragt pro Sender auf Verdacht an, wie in früheren Versionen. Das ist der Plan B, falls der Server keine Verzeichnislisten mehr ausliefert.
 
 ## 🧩 Matching im Detail

@@ -69,6 +69,8 @@ type Result struct {
 	URL        string           `json:"url,omitempty"`
 	Attempts   []source.Attempt `json:"attempts,omitempty"`
 	Written    []Written        `json:"written,omitempty"`
+
+	gone bool // gelistet, aber Download lieferte 404: später erneut versuchen
 }
 
 // SourceStat fasst eine Quelle zusammen.
@@ -132,12 +134,16 @@ type Engine struct {
 	Log      *slog.Logger
 	Progress func(done, total int) // optional
 
-	// Verzeichnislisten: so oft erneut laden, wenn sie leer oder bei gleichem
-	// Stand geschrumpft sind (0 = sofort Fehler), erste Wartezeit (danach verdoppelt).
+	// Verzeichnislisten: so oft erneut laden, wenn sie leer oder geschrumpft
+	// sind (0 = nicht warten), erste Wartezeit (danach verdoppelt).
 	ListingRetries int
 	ListingBackoff time.Duration
 	// AcceptShrink: geschrumpfte Verzeichnislisten übernehmen (run --force).
 	AcceptShrink bool
+	// 404 für Dateien, die in der Verzeichnisliste stehen (Set wird gerade neu
+	// aufgebaut): so viele Nachläufe, erste Wartezeit (danach verdoppelt).
+	NotFoundRetries int
+	NotFoundBackoff time.Duration
 
 	writeMu sync.Mutex
 }
@@ -276,7 +282,41 @@ func (e *Engine) Process(ctx context.Context, st *State, write bool) ([]Result, 
 	if err := parent.Err(); err != nil {
 		return results, fmt.Errorf("abgebrochen: %w", err)
 	}
-	return results, nil
+	return results, e.retryGone(parent, st, results)
+}
+
+// retryGone lädt Dateien nach, die trotz Eintrag in der Verzeichnisliste 404
+// lieferten. Erst nach allen Sendern und mit gemeinsamer Wartezeit, damit
+// viele 404 den Lauf nicht pro Sender verlängern.
+func (e *Engine) retryGone(ctx context.Context, st *State, results []Result) error {
+	wait := e.NotFoundBackoff
+	for attempt := 1; attempt <= e.NotFoundRetries; attempt++ {
+		var gone []int
+		for i := range results {
+			if results[i].gone {
+				gone = append(gone, i)
+			}
+		}
+		if len(gone) == 0 {
+			return nil
+		}
+		e.Log.Warn("gelistete Dateien nicht ladbar (404), neuer Versuch", "sender", len(gone), "versuch", attempt+1, "warte", wait)
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("abgebrochen: %w", ctx.Err())
+		case <-time.After(wait):
+		}
+		for _, i := range gone {
+			if err := e.store(ctx, &results[i], st.Services[i], nil); err != nil {
+				return err
+			}
+			if err := ctx.Err(); err != nil {
+				return fmt.Errorf("abgebrochen: %w", err)
+			}
+		}
+		wait *= 2
+	}
+	return nil
 }
 
 // ProcessOne sucht (und schreibt) das Picon eines Senders.
@@ -305,32 +345,40 @@ func (e *Engine) ProcessOne(ctx context.Context, st *State, svc webif.Service, w
 		if !write {
 			return r, nil
 		}
-		data := hit.Data
-		if data == nil {
-			data, err = e.Fetcher.Get(ctx, hit.URL)
-			if err != nil {
-				r.Status, r.Reason = Error, "Download: "+err.Error()
-				e.Log.Warn("Download fehlgeschlagen", "sender", svc.Name, "url", hit.URL, "fehler", err)
-				return r, nil
-			}
-		}
-		if !bytes.HasPrefix(data, pngMagic) {
-			r.Status, r.Reason = Error, "Download ist keine PNG-Datei"
-			e.Log.Warn("keine PNG-Datei", "sender", svc.Name, "url", hit.URL)
-			return r, nil
-		}
-		for _, name := range match.TargetFiles(svc, e.Cfg.SaveAs) {
-			state, err := e.writeFile(name, data)
-			if err != nil {
-				return r, fmt.Errorf("Schreiben von %s fehlgeschlagen: %w", filepath.Join(e.Cfg.PiconDir, name), err)
-			}
-			r.Written = append(r.Written, Written{File: name, State: state})
-		}
-		return r, nil
+		err = e.store(ctx, &r, svc, hit.Data)
+		return r, err
 	}
 	r.Status = Missing
 	e.Log.Debug("fehlt", "sender", svc.Name, "ref", svc.Ref)
 	return r, nil
+}
+
+// store lädt r.URL (falls data nil ist), prüft und schreibt das Picon.
+// Downloadprobleme stehen in r, nur Schreibfehler werden zurückgegeben.
+func (e *Engine) store(ctx context.Context, r *Result, svc webif.Service, data []byte) error {
+	r.Status, r.Reason, r.gone = Found, "", false
+	if data == nil {
+		var err error
+		if data, err = e.Fetcher.Get(ctx, r.URL); err != nil {
+			r.Status, r.Reason = Error, "Download: "+err.Error()
+			r.gone = errors.Is(err, source.ErrNotFound)
+			e.Log.Warn("Download fehlgeschlagen", "sender", svc.Name, "url", r.URL, "fehler", err)
+			return nil
+		}
+	}
+	if !bytes.HasPrefix(data, pngMagic) {
+		r.Status, r.Reason = Error, "Download ist keine PNG-Datei"
+		e.Log.Warn("keine PNG-Datei", "sender", svc.Name, "url", r.URL)
+		return nil
+	}
+	for _, name := range match.TargetFiles(svc, e.Cfg.SaveAs) {
+		state, err := e.writeFile(name, data)
+		if err != nil {
+			return fmt.Errorf("Schreiben von %s fehlgeschlagen: %w", filepath.Join(e.Cfg.PiconDir, name), err)
+		}
+		r.Written = append(r.Written, Written{File: name, State: state})
+	}
+	return nil
 }
 
 // writeFile schreibt nur bei Änderung, atomar über Temp-Datei und rename.

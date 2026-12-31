@@ -34,6 +34,7 @@ type fake struct {
 	index    []string              // Pfade in picon_info.txt
 	sets     map[string][]string   // Pfad → Dateien
 	broken   map[string]int        // Datei → HTTP-Status
+	gone     map[string]int        // Datei → so oft noch 404
 	listings map[string][][]string // Pfad → nächste Antworten der Verzeichnisliste (danach sets)
 	date     string                // Stand im Index
 	mu       sync.Mutex
@@ -43,12 +44,13 @@ type fake struct {
 }
 
 func newFake(t *testing.T) *fake {
-	f := &fake{t: t, sets: map[string][]string{}, broken: map[string]int{}, listings: map[string][][]string{}, date: "17.12.2026", requests: map[string]int{}}
+	f := &fake{t: t, sets: map[string][]string{}, broken: map[string]int{}, gone: map[string]int{}, listings: map[string][][]string{}, date: "17.12.2026", requests: map[string]int{}}
 	f.srv = httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(f.srv.Close)
 	notify.PushoverURL = f.srv.URL + "/pushover"
 	retryBackoff = time.Millisecond
 	listingBackoff = time.Millisecond
+	notFoundBackoff = time.Millisecond
 	return f
 }
 
@@ -99,6 +101,16 @@ func (f *fake) serve(w http.ResponseWriter, r *http.Request) {
 				name := strings.TrimPrefix(p, prefix)
 				if code, ok := f.broken[name]; ok {
 					w.WriteHeader(code)
+					return
+				}
+				f.mu.Lock()
+				gone := f.gone[name] > 0
+				if gone {
+					f.gone[name]--
+				}
+				f.mu.Unlock()
+				if gone {
+					http.NotFound(w, r)
 					return
 				}
 				for _, file := range files {
@@ -481,13 +493,78 @@ func TestRunShrunkListing(t *testing.T) {
 		t.Errorf("--force: gemerkte Dateizahl = %+v", c)
 	}
 
-	// neuer Stand: kleinere Liste ist in Ordnung
+	// neuer Stand, stabil kleiner: check übernimmt sofort, run nach allen Versuchen
 	f.sets["picons/A/set1"] = full[:1]
 	f.date = "24.12.2026"
+	if code, _, errOut := execute("check", "-c", cfg); code != 0 || !strings.Contains(errOut, "kleinere Verzeichnisliste übernommen") {
+		t.Errorf("check bei neuem Stand: exit %d\n%s", code, errOut)
+	}
 	if code, out, errOut := execute("run", "-c", cfg); code != 0 {
 		t.Fatalf("neuer Stand: exit %d\n%s\n%s", code, out, errOut)
 	}
 	if c := engine.ReadListingCounts(dir)["picons/A/set1"]; c.Files != 1 || c.Date != "24.12.2026" {
 		t.Errorf("neuer Stand: gemerkte Dateizahl = %+v", c)
+	}
+}
+
+// Neuer Stand und halb befülltes Set: nicht übernehmen, sondern warten.
+func TestRunPartialListingWithNewDate(t *testing.T) {
+	f := standardFake(t)
+	dir := t.TempDir()
+	cfg := f.config(t, dir, "")
+	if code, out, errOut := execute("run", "-c", cfg); code != 0 {
+		t.Fatalf("erster Lauf: exit %d\n%s\n%s", code, out, errOut)
+	}
+	full := f.sets["picons/A/set1"]
+	f.date = "31.12.2026"
+
+	// ändert sich bis zuletzt: Abbruch, gemerkte Dateizahl bleibt
+	f.listings["picons/A/set1"] = [][]string{full[:1], full[:1], full[:1], full[:1], full[:1], full[:2]}
+	if code, _, errOut := execute("run", "-c", cfg); code != 1 || !strings.Contains(errOut, "unplausibel") {
+		t.Errorf("instabil: exit %d\n%s", code, errOut)
+	}
+	if c := engine.ReadListingCounts(dir)["picons/A/set1"]; c.Files != 4 || c.Date != "17.12.2026" {
+		t.Errorf("instabil: gemerkte Dateizahl = %+v", c)
+	}
+
+	// erholt sich beim zweiten Versuch
+	f.listings["picons/A/set1"] = [][]string{full[:2]}
+	if code, out, errOut := execute("run", "-c", cfg); code != 0 || !strings.Contains(errOut, "2 PNG-Dateien statt zuletzt 4") {
+		t.Fatalf("Erholung: exit %d\n%s\n%s", code, out, errOut)
+	}
+	if c := engine.ReadListingCounts(dir)["picons/A/set1"]; c.Files != 4 || c.Date != "31.12.2026" {
+		t.Errorf("Erholung: gemerkte Dateizahl = %+v", c)
+	}
+}
+
+func TestRunRetriesListedFileWith404(t *testing.T) {
+	const file = "Das Erste HD.png"
+	f := standardFake(t)
+	f.gone[file] = 2
+	dir := t.TempDir()
+	code, out, errOut := execute("run", "-c", f.config(t, dir, ""))
+	if code != 0 || !strings.Contains(out, "0 Fehler") {
+		t.Fatalf("exit %d\n%s\n%s", code, out, errOut)
+	}
+	if _, err := os.Stat(filepath.Join(dir, file)); err != nil {
+		t.Error(err)
+	}
+	if f.pushes.Load() != 0 {
+		t.Error("erholter Download darf nicht melden")
+	}
+
+	// dauerhaft 404: Fehler, kein Lastrun
+	f = standardFake(t)
+	f.broken[file] = http.StatusNotFound
+	dir = t.TempDir()
+	code, _, errOut = execute("run", "-c", f.config(t, dir, ""))
+	if code != 2 || !strings.Contains(errOut, "1 Sender mit Fehlern") {
+		t.Errorf("dauerhaft: exit %d\n%s", code, errOut)
+	}
+	if got := f.count("/picons/A/set1/" + file); got != notFoundRetries+1 {
+		t.Errorf("%d Anfragen, want %d", got, notFoundRetries+1)
+	}
+	if _, err := os.Stat(filepath.Join(dir, engine.LastrunFile)); err == nil {
+		t.Error("kein Lastrun bei Fehler")
 	}
 }

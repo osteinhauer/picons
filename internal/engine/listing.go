@@ -16,9 +16,10 @@ import (
 // plausiblen Verzeichnisliste. Liegt im Picon-Verzeichnis.
 const ListingsFile = ".picons-update.listings.json"
 
-// MinListingRatio: Bei unverändertem Stand muss eine Verzeichnisliste mindestens
-// diesen Anteil der zuletzt gesehenen Dateien enthalten, sonst gilt sie als
-// unvollständig (Set wird auf dem Server gerade neu befüllt).
+// MinListingRatio: Eine Verzeichnisliste muss mindestens diesen Anteil der
+// zuletzt gesehenen Dateien enthalten, sonst gilt sie als unvollständig (Set
+// wird auf dem Server gerade neu befüllt). Bei neuem Stand kann das Set wirklich
+// kleiner sein, siehe prepareListing.
 const MinListingRatio = 0.8
 
 // MaxListingBackoff begrenzt die Wartezeit zwischen zwei Versuchen.
@@ -63,7 +64,7 @@ func WriteListingCounts(dir string, st *State) error {
 	return os.Rename(tmp, filepath.Join(dir, ListingsFile))
 }
 
-// ErrShrunkListing: die Verzeichnisliste ist bei gleichem Stand deutlich kleiner als zuletzt.
+// ErrShrunkListing: die Verzeichnisliste ist deutlich kleiner als zuletzt.
 var ErrShrunkListing = errors.New("Verzeichnisliste unvollständig")
 
 // ListingError: Verzeichnisliste auch nach allen Versuchen unplausibel.
@@ -80,19 +81,30 @@ func (e *ListingError) Error() string {
 func (e *ListingError) Unwrap() error { return e.Err }
 
 // prepareListing lädt die Verzeichnisliste von r und prüft sie gegen prev.
-// Leer oder bei gleichem Stand geschrumpft: mit Backoff erneut versuchen.
+// Leer oder geschrumpft: mit Backoff erneut versuchen. Bei neuem Stand wird eine
+// kleinere Liste übernommen, wenn ihre Dateizahl nach allen Versuchen stabil ist
+// (ohne Wiederholungen, also bei check und lookup, sofort).
 func (e *Engine) prepareListing(ctx context.Context, r source.Resolver, date string, prev ListingCount, known bool) error {
 	path := r.Source().Path
 	wait := e.ListingBackoff
+	last := -1 // Dateizahl des vorigen Versuchs, -1 = keine
 	for attempt := 0; ; attempt++ {
 		err := r.Prepare(ctx)
 		if err == nil && r.Files() != nil { // probe hat keine Liste
 			err = e.checkListing(len(r.Files()), date, prev, known)
 		}
+		files := -1
+		if errors.Is(err, ErrShrunkListing) {
+			files = len(r.Files())
+		}
 		if err == nil || !(errors.Is(err, source.ErrEmptyListing) || errors.Is(err, ErrShrunkListing)) {
 			return err
 		}
 		if attempt >= e.ListingRetries {
+			if files >= 0 && prev.Date != date && (e.ListingRetries == 0 || files == last) {
+				e.Log.Warn("kleinere Verzeichnisliste übernommen (neuer Stand)", "pfad", path, "dateien", files, "zuletzt", prev.Files)
+				return nil
+			}
 			if e.ListingRetries == 0 {
 				return err
 			}
@@ -104,18 +116,19 @@ func (e *Engine) prepareListing(ctx context.Context, r source.Resolver, date str
 			return ctx.Err()
 		case <-time.After(wait):
 		}
+		last = files
 		wait = min(wait*2, MaxListingBackoff)
 	}
 }
 
 // checkListing vergleicht die Dateizahl mit der letzten plausiblen Liste.
 func (e *Engine) checkListing(files int, date string, prev ListingCount, known bool) error {
-	if !known || e.AcceptShrink || prev.Date != date || prev.Files == 0 {
+	if !known || e.AcceptShrink || prev.Files == 0 {
 		return nil
 	}
 	if float64(files) >= MinListingRatio*float64(prev.Files) {
 		return nil
 	}
-	return fmt.Errorf("%w: %d PNG-Dateien statt zuletzt %d bei gleichem Stand %s (run --force übernimmt die neue Anzahl)",
-		ErrShrunkListing, files, prev.Files, date)
+	return fmt.Errorf("%w: %d PNG-Dateien statt zuletzt %d, Stand %s, zuletzt %s (run --force übernimmt die neue Anzahl)",
+		ErrShrunkListing, files, prev.Files, date, prev.Date)
 }

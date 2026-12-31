@@ -162,9 +162,10 @@ Hat sich seit dem letzten erfolgreichen Lauf nichts geändert (Stand der Quellen
 Senderliste, Config), passiert nichts. Danach liegt ein Report im Picon-Verzeichnis
 (siehe "picons-update report").
 
-Ist eine Verzeichnisliste leer oder bei gleichem Stand um mehr als 20 % kleiner als
-beim letzten Lauf (Set wird auf dem Server gerade neu befüllt), lädt run sie mit
+Ist eine Verzeichnisliste leer oder um mehr als 20 % kleiner als beim letzten Lauf (Set wird auf dem Server gerade neu befüllt), lädt run sie mit
 Backoff erneut (30 s bis 5 min, etwa 12 min insgesamt) und bricht erst dann ab.
+Bei neuem Stand übernimmt run eine kleinere Liste, wenn sie danach stabil ist.
+Gelistete Dateien, die 404 liefern, lädt run am Ende bis zu dreimal nach.
 --force übernimmt eine kleinere Liste bewusst.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -181,6 +182,7 @@ Backoff erneut (30 s bis 5 min, etwa 12 min insgesamt) und bricht erst dann ab.
 func (a *app) run(ctx context.Context, force bool) error {
 	eng := a.engine()
 	eng.ListingRetries, eng.ListingBackoff, eng.AcceptShrink = listingRetries, listingBackoff, force
+	eng.NotFoundRetries, eng.NotFoundBackoff = notFoundRetries, notFoundBackoff
 	rep := report.Report{Version: version, Command: "run", Started: time.Now(), Host: eng.WebIF.BaseURL, PiconDir: a.cfg.PiconDir}
 
 	finish := func(code int, reason string, results []engine.Result, stats []engine.SourceStat) {

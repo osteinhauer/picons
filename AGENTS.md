@@ -226,9 +226,9 @@ Zuerst immer: Exit-Code, die Meldung auf stderr und `report` ansehen.
 | `liefert keine Sender – Kanalliste leer?` | Box hat keine Kanalliste | Kanalsuche oder Kanalliste einspielen |
 | `Quelle "…" steht nicht im Picon-Index – Pfad geändert?` | Set auf dem Server umbenannt | einen der vorgeschlagenen Pfade (`ähnliche Sets im Index`) in `sources` übernehmen; `info --sources` |
 | `Verzeichnisliste … nicht ladbar` / `enthält keine PNG-Dateien` | Server liefert keine Ordnerliste (mehr) | für diese Quelle `lookup: probe` setzen |
-| `Verzeichnisliste nach N Versuchen unplausibel` | Liste leer oder bei gleichem Stand > 20 % kleiner als zuletzt, auch nach ~12 min Backoff; meist wird das Set auf dem Server neu befüllt | abwarten, der nächste Cron-Lauf versucht es erneut. Hält es an: `info -s` prüfen; ist das Set wirklich kleiner, `run --force` |
+| `Verzeichnisliste nach N Versuchen unplausibel` | Liste leer oder > 20 % kleiner als zuletzt (bei neuem Stand nur, wenn sie sich noch ändert), auch nach ~12 min Backoff; meist wird das Set auf dem Server neu befüllt | abwarten, der nächste Cron-Lauf versucht es erneut. Hält es an: `info -s` prüfen; ist das Set wirklich kleiner, `run --force` |
 | `Quelle … liefert keine Treffer (N Anfragen)` (Exit 2) | Set passt nicht zum Empfang oder Struktur geändert | anderes Set wählen (Schritt 5) |
-| `N Sender mit Fehlern` (Exit 2) | Downloads trotz 2 Retries gescheitert | `report --errors`; meist vorübergehend, der nächste Cron-Lauf versucht es erneut |
+| `N Sender mit Fehlern` (Exit 2) | Downloads trotz 2 Retries gescheitert (404 bei gelisteten Dateien: trotz 3 Nachläufen) | `report --errors`; meist vorübergehend, der nächste Cron-Lauf versucht es erneut |
 | `Config … ungültig: … field X not found` | Tippfehler in der YAML | Schlüssel mit `examples/config.yaml` vergleichen |
 | `nichts zu tun` | nichts geändert seit dem letzten erfolgreichen Lauf | korrekt. Erzwingen: `run --force` |
 | Ein bestimmtes Logo fehlt | Name im Set anders geschrieben | `lookup "<Sender>"` zeigt Versuche und ähnliche Dateien (siehe unten) |

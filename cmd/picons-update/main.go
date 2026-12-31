@@ -16,12 +16,19 @@ var version = "dev"
 // retryBackoff ist die Wartezeit vor dem ersten Retry (danach verdoppelt).
 var retryBackoff = time.Second
 
-// listingRetries/listingBackoff: unplausible Verzeichnislisten (leer oder bei
-// gleichem Stand geschrumpft) lädt run so oft erneut, Wartezeit verdoppelt sich
+// listingRetries/listingBackoff: unplausible Verzeichnislisten (leer oder
+// geschrumpft) lädt run so oft erneut, Wartezeit verdoppelt sich
 // bis maximal 5 min: 30 s, 1, 2, 4, 5 min ≈ 12½ min – deutlich unter dem Cron-Takt.
 var (
 	listingRetries = 5
 	listingBackoff = 30 * time.Second
+)
+
+// notFoundRetries/notFoundBackoff: gelistete Dateien, die 404 liefern, lädt run
+// am Ende nach: nach 20, 40 und 80 s.
+var (
+	notFoundRetries = 3
+	notFoundBackoff = 20 * time.Second
 )
 
 // exitError trägt einen Exit-Code. err == nil: Meldung wurde schon ausgegeben.
